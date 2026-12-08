@@ -143,7 +143,18 @@ router.put("/:userId/roles/:roleId", requirePermission("roles:assign"), loadUser
 // TODO DELETE /:userId/roles/:roleId (roles:assign): chặn tự gỡ (403), chống leo thang (403),
 // gỡ super-admin khỏi super-admin cuối cùng (409), dùng $pull, trả 204 — đề mục 2.7, tự viết
 router.delete("/:userId/roles/:roleId", requirePermission("roles:assign"), loadUser, loadRole, async (req, res) => {
+  if (req.target._id.equals(req.user._id))
+    return fail(res, 403, "SELF_ACTION_FORBIDDEN", "Không thể tự gỡ role của chính mình.");
+
+  const missing = missingPermissions(req.role.permissions, req.permissions);
+  if (missing.length)
+    return fail(res, 403, "PRIVILEGE_ESCALATION", `Không thể gỡ role '${req.role.code}' vì bạn không có quyền: ${missing.join(", ")}.`);
   
+  if (req.role.code === "super-admin" && (await isLastSuperAdmin(req.target)))
+    return fail(res, 409, "LAST_SUPER_ADMIN", "Không thể gỡ super-admin cuối cùng.");
+
+  await User.updateOne({ _id: req.target._id }, { $pull: { roles: req.role._id } });
+  res.status(204).end();
 });
 
 module.exports = router;

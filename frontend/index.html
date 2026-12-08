@@ -76,7 +76,11 @@
     const { useState, useEffect, useCallback, useRef } = React;
 
     // ===== III.3.3 Axios instance and interceptors (assignment reference code) =====
-    const API_BASE = "http://localhost:3001/api/v1";
+    // Local development talks to the local backend; any other host uses the deployed backend
+    const API_BASE =
+      location.hostname === "localhost" || location.hostname === "127.0.0.1"
+        ? "http://localhost:3001/api/v1"
+        : "https://rbac-fullstack-n6rx.onrender.com/api/v1";
     // Làm Frontend trước với mock server của giảng viên:
     // const API_BASE = "<MOCK_URL>/good/api/v1";
 

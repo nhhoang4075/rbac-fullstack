@@ -48,7 +48,11 @@ router.get("/", requirePermission("users:read"), async (req, res) => {
   const sort = parseSort(q.sort || "-createdAt", ["fullName", "email", "createdAt", "lastLoginAt"], details);
   if (q.status && !["active", "locked"].includes(q.status))
     details.push(detail("status", "INVALID_VALUE", "status phải là active hoặc locked."));
-  // TODO: kiểm tra roleId (ObjectId hợp lệ) và q (tối thiểu 2 ký tự)
+  if (q.roleId && !isObjectId(q.roleId))
+    details.push(detail("roleId", "INVALID_VALUE", "roleId không hợp lệ."));
+  if (q.q && String(q.q).trim().length < 2)
+    details.push(detail("q", "INVALID_VALUE", "q phải có ít nhất 2 ký tự."));
+  
   if (details.length) return fail(res, 400, "INVALID_QUERY_PARAMETER", "Tham số truy vấn không hợp lệ.", details);
 
   const filter = { status: q.status || { $ne: "deleted" } };
@@ -138,5 +142,8 @@ router.put("/:userId/roles/:roleId", requirePermission("roles:assign"), loadUser
 
 // TODO DELETE /:userId/roles/:roleId (roles:assign): chặn tự gỡ (403), chống leo thang (403),
 // gỡ super-admin khỏi super-admin cuối cùng (409), dùng $pull, trả 204 — đề mục 2.7, tự viết
+router.delete("/:userId/roles/:roleId", requirePermission("roles:assign"), loadUser, loadRole, async (req, res) => {
+  
+});
 
 module.exports = router;

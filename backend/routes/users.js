@@ -118,6 +118,28 @@ router.post("/", requirePermission("users:create"), async (req, res) => {
 router.get("/:userId", requirePermission("users:read"), loadUser, (req, res) => res.json(userView(req.target)));
 
 // TODO PATCH /:userId (users:update) — đề mục 2.5, tự viết
+router.patch("/:userId", requirePermission("users:update"), loadUser, async (req, res) => {
+  const body = req.body || {};
+  const details = notAllowedFields(body, ["fullName", "phone", "email", "status"]);
+  if ("status" in body && !["active", "locked"].includes(body.status))
+    details.push(detail("status", "INVALID_VALUE", "status phải là active hoặc locked."));
+  if (details.length) return fail(res, 400, "VALIDATION_ERROR", "Dữ liệu đầu vào không hợp lệ.", details);
+
+  if (body.status === "locked") {
+    if (req.target._id.equals(req.user._id))
+      return fail(res, 403, "SELF_ACTION_FORBIDDEN", "Không thể tự khoá tài khoản của chính mình.");
+    if (await isLastSuperAdmin(req.target))
+      return fail(res, 409, "LAST_SUPER_ADMIN", "Không thể khoá super-admin cuối cùng.");
+  }
+
+  if (body.email && (await User.exists({ email: body.email, _id: { $ne: req.target._id } })))
+    return fail(res, 409, "EMAIL_ALREADY_EXISTS", "Email đã được sử dụng.");
+
+  for (const k of ["fullName", "phone", "email", "status"]) if (k in body) req.target[k] = body[k];
+  await req.target.save();
+  res.json(userView(req.target));
+});
+
 // TODO DELETE /:userId (users:delete) — đề mục 2.6, tự viết (xóa mềm)
 router.delete("/:userId", requirePermission("users:delete"), loadUser, async (req, res) => {
   if (req.target._id.equals(req.user._id))

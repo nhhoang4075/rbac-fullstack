@@ -2,26 +2,56 @@ require("dotenv").config();
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
+const { fail, detail } = require("./utils/http");
 
 const app = express();
-const origins = (process.env.CORS_ORIGINS || "").split(",").filter(Boolean);
 
-app.use(cors({ origin: origins }));
-// TODO(III.2.9): expose the Location header if the frontend needs it
-app.use(express.json());
+// CORS: chỉ cho phép các origin trong danh sách trắng (KHÔNG dùng cors() mở cho mọi origin)
+const allowed = (process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+app.use(
+  cors({
+    origin: (origin, cb) => cb(null, !origin || allowed.includes(origin)),
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Authorization", "Content-Type"],
+    exposedHeaders: ["Location"],
+  }),
+);
+app.use(express.json({ limit: "100kb" }));
 
-app.use("/api/v1", require("./routes/auth"));
+// Routes
+app.use("/api/v1", require("./routes/auth")); // /auth/tokens, /me
 app.use("/api/v1/users", require("./routes/users"));
 app.use("/api/v1/roles", require("./routes/roles"));
 app.use("/api/v1/permissions", require("./routes/permissions"));
 
-// TODO(II.2.3, III.1.6): JSON 404 handler (ENDPOINT_NOT_FOUND)
-// TODO(III.1.6, III.2.9): error handler (MALFORMED_JSON, duplicate key -> 409, INTERNAL_ERROR)
+// 404 cho endpoint không tồn tại
+app.use((req, res) => fail(res, 404, "ENDPOINT_NOT_FOUND", `Không có endpoint ${req.method} ${req.path}.`));
 
-async function start() {
-  await mongoose.connect(process.env.MONGODB_URI);
-  const port = process.env.PORT || 3001;
-  app.listen(port, () => console.log(`API listening on port ${port}`));
-}
+// Error handler chung
+app.use((err, req, res, next) => {
+  if (err.type === "entity.parse.failed") return fail(res, 400, "MALFORMED_JSON", "Body không phải JSON hợp lệ.");
+  if (err.name === "ValidationError") {
+    const details = Object.values(err.errors).map((e) =>
+      detail(e.path, e.kind === "required" ? "REQUIRED" : "INVALID_VALUE", e.message),
+    );
+    return fail(res, 400, "VALIDATION_ERROR", "Dữ liệu đầu vào không hợp lệ.", details);
+  }
+  if (err.code === 11000) {
+    // TODO: xác định trường bị trùng từ err.keyPattern -> EMAIL_ALREADY_EXISTS / ROLE_CODE_EXISTS
+    return fail(res, 409, "CONFLICT", "Dữ liệu bị trùng.");
+  }
+  console.error(err); // chi tiết chỉ ghi log phía server
+  fail(res, 500, "INTERNAL_ERROR", "Đã có lỗi phía server. Vui lòng thử lại sau.");
+});
 
-start();
+const PORT = Number(process.env.PORT || 3001);
+mongoose
+  .connect(process.env.MONGODB_URI)
+  .then(() => {
+    console.log("Connected to MongoDB");
+    app.listen(PORT, () => console.log(`Server running on http://localhost:${PORT}`));
+  })
+  .catch((err) => {
+    console.error("MongoDB Error:", err.message);
+    process.exit(1);
+  });

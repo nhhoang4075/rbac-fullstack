@@ -52,7 +52,22 @@
     .profile dt { font-weight: bold; margin-top: 10px; }
     .profile dd { margin: 4px 0 0; }
 
-    /* TODO(III.3.11): responsive layout below 768px (table must not overflow, toolbar stacks, modal full width) */
+    /* Desktop: modal 460px, centered (assignment 4.9) */
+    .modal-content { max-width: 460px; }
+
+    /* Mobile: breakpoint 768px (assignment 4.9) */
+    @media (max-width: 768px) {
+      body { font-size: 14px; }
+      .container { padding: 8px; }
+      h1 { font-size: 20px; }
+      table { display: block; overflow-x: auto; white-space: nowrap; }   /* table scrolls sideways */
+      .toolbar { flex-direction: column; align-items: stretch; }         /* toolbar stacks */
+      .toolbar input, .toolbar select, .toolbar button { width: 100%; }
+      .modal-content { width: 95%; max-width: none; padding: 14px; }     /* modal 95% wide */
+      button { min-width: 44px; min-height: 44px; }                      /* touch target */
+      .pagination { flex-direction: column; align-items: flex-start; }
+      .tabs { overflow-x: auto; }
+    }
   </style>
 </head>
 <body>
@@ -249,7 +264,11 @@
         const e = {};
         if (!/^\S+@\S+\.\S+$/.test(form.email.trim())) e.email = "Email không hợp lệ";
         if (form.fullName.trim().length < 2) e.fullName = "Họ tên phải có ít nhất 2 ký tự";
-        // TODO: phone (nếu có) dạng +84..., password (khi thêm mới) đủ mạnh
+        // Cùng quy tắc với backend: phone E.164 (tùy chọn), password mạnh khi thêm mới
+        if (form.phone.trim() && !/^\+[1-9]\d{7,14}$/.test(form.phone.trim()))
+          e.phone = "Số điện thoại phải theo dạng +84912345678";
+        if (isNew && !/^(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(form.password))
+          e.password = "Mật khẩu tối thiểu 8 ký tự, có chữ hoa, chữ số và ký tự đặc biệt";
         
         setErrors(e);
         return Object.keys(e).length === 0;
@@ -462,7 +481,7 @@
         const next = user.status === "locked" ? "active" : "locked";
         try {
           await api.patch(`/users/${user.id}`, { status: next });
-          notify("success", next === "locked" ? `Đã khoá ${user.fullName}.` : `Đã mở khóa ${user.fullName}.`);
+          notify("success", next === "locked" ? `Đã khóa ${user.fullName}.` : `Đã mở khóa ${user.fullName}.`);
           fetchUsers();
         } catch (err) {
           handleError(err);
@@ -474,7 +493,7 @@
         // TODO: DELETE /users/:id (204, không có body), thông báo, fetchUsers()
         try {
           await api.delete(`/users/${user.id}`);
-          notify("success", `Đã xoá ${user.fullName}`);
+          notify("success", `Đã xóa ${user.fullName}.`);
           fetchUsers();
         } catch (err) {
           handleError(err);

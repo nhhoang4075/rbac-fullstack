@@ -139,9 +139,9 @@ router.patch("/:userId", requirePermission("users:update"), loadUser, async (req
 
   if (body.status === "locked") {
     if (req.target._id.equals(req.user._id))
-      return fail(res, 403, "SELF_ACTION_FORBIDDEN", "Không thể tự khoá tài khoản của chính mình.");
+      return fail(res, 403, "SELF_ACTION_FORBIDDEN", "Không thể tự khóa tài khoản của chính mình.");
     if (await isLastSuperAdmin(req.target))
-      return fail(res, 409, "LAST_SUPER_ADMIN", "Không thể khoá super-admin cuối cùng.");
+      return fail(res, 409, "LAST_SUPER_ADMIN", "Không thể khóa super-admin cuối cùng.");
   }
 
   if (body.email && (await User.exists({ email: body.email, _id: { $ne: req.target._id } })))

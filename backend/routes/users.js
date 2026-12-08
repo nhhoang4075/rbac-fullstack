@@ -155,10 +155,10 @@ router.patch("/:userId", requirePermission("users:update"), loadUser, async (req
 // TODO DELETE /:userId (users:delete) — đề mục 2.6, tự viết (xóa mềm)
 router.delete("/:userId", requirePermission("users:delete"), loadUser, async (req, res) => {
   if (req.target._id.equals(req.user._id))
-    return fail(res, 403, "SELF_ACTION_FORBIDDEN", "Không thể tự gỡ role của chính mình.");
+    return fail(res, 403, "SELF_ACTION_FORBIDDEN", "Không thể tự xóa tài khoản của chính mình.");
 
-  if (await isLastSuperAdmin(req.target)) 
-    return fail(res, 409, "LAST_SUPER_ADMIN", "Không thể gỡ super-admin cuối cùng.");
+  if (await isLastSuperAdmin(req.target))
+    return fail(res, 409, "LAST_SUPER_ADMIN", "Không thể xóa super-admin cuối cùng.");
 
   await User.updateOne({ _id: req.target._id }, { $set: { status: "deleted" } });
   res.status(204).end();

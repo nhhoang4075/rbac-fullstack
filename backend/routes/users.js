@@ -83,7 +83,8 @@ router.post("/", requirePermission("users:create"), async (req, res) => {
   if (!body.password) details.push(detail("password", "REQUIRED", "Mật khẩu không được để trống."));
   else if (!PASSWORD_RE.test(body.password))
     details.push(detail("password", "WEAK_PASSWORD", "Mật khẩu tối thiểu 8 ký tự, có chữ hoa, chữ số và ký tự đặc biệt."));
-  // TODO: roleIds (nếu có) phải là mảng ObjectId hợp lệ
+  if ("roleIds" in body && (!Array.isArray(body.roleIds) || !body.roleIds.every(isObjectId)))
+    details.push(detail("roleIds", "INVALID_VALUE", "roleIds phải là mảng ObjectId hợp lệ."));
   if (details.length) return fail(res, 400, "VALIDATION_ERROR", "Dữ liệu đầu vào không hợp lệ.", details);
 
   // 2. Vai trò: có roleIds -> cần roles:assign, mọi role phải tồn tại, không vượt quyền người gọi
@@ -94,7 +95,18 @@ router.post("/", requirePermission("users:create"), async (req, res) => {
       return fail(res, 403, "FORBIDDEN", "Gán role khi tạo người dùng cần quyền roles:assign.");
     roles = await Role.find({ _id: { $in: roleIds } });
     if (roles.length !== roleIds.length) return fail(res, 400, "ROLE_NOT_FOUND", "Có role không tồn tại trong roleIds.");
-    // TODO: dùng missingPermissions(...) -> 403 PRIVILEGE_ESCALATION
+    // Chống leo thang: không được gán role chứa quyền mà người gọi không có
+    const missing = missingPermissions(
+      roles.flatMap((r) => r.permissions),
+      req.permissions,
+    );
+    if (missing.length)
+      return fail(
+        res,
+        403,
+        "PRIVILEGE_ESCALATION",
+        `Không thể gán role vì bạn không có quyền: ${missing.join(", ")}.`,
+      );
   } else {
     roles = await Role.find({ code: "member" }); // mặc định
   }

@@ -3,12 +3,42 @@ const Role = require("../models/Role");
 const User = require("../models/User");
 const Permission = require("../models/Permission");
 const { authenticate, requirePermission } = require("../middleware/auth");
-const { fail, detail, isObjectId, parsePaging, parseSort, escapeRegex, pageMeta, roleView } = require("../utils/http");
+const {
+  fail,
+  detail,
+  notAllowedFields,
+  isObjectId,
+  parsePaging,
+  parseSort,
+  escapeRegex,
+  pageMeta,
+  roleView,
+} = require("../utils/http");
+const { missingPermissions } = require("../utils/rbac");
 
 router.use(authenticate);
 
 // Số người dùng (chưa bị xóa) đang mang role
 const countUsers = (roleId) => User.countDocuments({ roles: roleId, status: { $ne: "deleted" } });
+
+// Kiểm tra mảng mã quyền: đúng kiểu và tồn tại trong danh mục (code mẫu của đề, mục 2.8)
+async function checkPermissionList(perms) {
+  if (!Array.isArray(perms) || !perms.every((p) => typeof p === "string"))
+    return {
+      status: 400,
+      code: "VALIDATION_ERROR",
+      details: [detail("permissions", "INVALID_TYPE", "permissions phải là mảng mã quyền.")],
+    };
+  const known = new Set((await Permission.find({ code: { $in: perms } })).map((p) => p.code));
+  const unknown = perms.filter((p) => !known.has(p));
+  if (unknown.length)
+    return {
+      status: 400,
+      code: "PERMISSION_NOT_FOUND",
+      details: unknown.map((p) => detail("permissions", "NOT_FOUND", `Quyền '${p}' không tồn tại.`)),
+    };
+  return null;
+}
 
 // Middleware nạp role theo :roleId
 async function loadRole(req, res, next) {
@@ -56,6 +86,28 @@ router.get("/:roleId/permissions", requirePermission("roles:read"), loadRole, as
 });
 
 // TODO POST /roles (roles:create, 201 + Location): allow-list, checkPermissionList, BR-02, 409 ROLE_CODE_EXISTS
+router.post("/", requirePermission("roles:create"), async (req, res) => {
+  const body = req.body || {};
+  const details = notAllowedFields(body, ["code", "name", "description", "permissions"]);
+  if (!body.code) details.push(detail("code", "REQUIRED", "code không được để trống."));
+  if (!body.name) details.push(detail("name", "REQUIRED", "name không được để trống."));
+  if (details.length) return fail(res, 400, "VALIDATION_ERROR", "Dữ liệu đầu vào không hợp lệ.", details);
+
+  const perms = body.permissions ?? [];
+  const err = await checkPermissionList(perms);
+  if (err) return fail(res, err.status, err.code, "Dữ liệu đầu vào không hợp lệ.", err.details);
+
+  const missing = missingPermissions(perms, req.permissions);
+  if (missing.length)
+    return fail(res, 403, "PRIVILEGE_ESCALATION", `Không thể cấp quyền bạn không có: ${missing.join(", ")}.`);
+
+  if (await Role.exists({ code: body.code }))
+    return fail(res, 409, "ROLE_CODE_EXISTS", "Mã vai trò đã tồn tại.");
+
+  const role = await Role.create({ code: body.code, name: body.name, description: body.description, permissions: perms });
+
+  res.status(201).location(`${req.baseUrl}/${role._id}`).json(roleView(role,0));
+});
 // TODO PATCH /roles/:roleId (roles:update): chỉ name, description
 // TODO DELETE /roles/:roleId (roles:delete, 204): 409 SYSTEM_ROLE_PROTECTED / ROLE_IN_USE
 // TODO PUT /roles/:roleId/permissions (roles:update): checkPermissionList, BR-02 cho phần thêm và bớt, BR-05
